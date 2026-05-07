@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Quiz: Hábitos Alimentares</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --card-bg: rgba(30, 41, 59, 0.7);
+            --accent: #0ea5e9;
+            --text: #f8fafc;
+        }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            padding: 2rem;
+            border-radius: 20px;
+            border: 1px solid var(--accent);
+            text-align: center;
+            max-width: 500px;
+            width: 100%;
+        }
+
+        #webcam-container canvas {
+            border-radius: 15px;
+            border: 3px solid var(--accent);
+            margin-bottom: 1rem;
+        }
+
+        .question-box { font-size: 1.5rem; margin: 20px 0; min-height: 80px; }
+        .hidden { display: none; }
+        button {
+            padding: 12px 25px;
+            background: var(--accent);
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>AI Nutrition Quiz</h1>
+        <div id="setup-screen">
+            <p>Posicione-se em frente à câmera. Faça sinal de "SIM" ou "NÃO".</p>
+            <button onclick="init()">Iniciar Quiz</button>
+        </div>
+
+        <div id="quiz-screen" class="hidden">
+            <div id="webcam-container"></div>
+            <div id="question" class="question-box">Carregando...</div>
+            <div id="status">Aguardando resposta...</div>
+        </div>
+
+        <div id="result-screen" class="hidden">
+            <h2>Resultado Final</h2>
+            <div id="final-answers"></div>
+        </div>
+    </div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+<script type="text/javascript">
+    const URL = "./my_model/";
+    let model, webcam, maxPredictions;
+    
+    // Configurações do Quiz
+    const questions = [
+        "Você come frutas diariamente?",
+        "Você evita beber refrigerante?",
+        "Você consome vegetais no almoço?",
+        "Você evita alimentos ultraprocessados?",
+        "Você bebe pelo menos 2L de água?"
+    ];
+    let currentQuestion = 0;
+    let answers = [];
+    let isProcessing = false; // Flag para evitar leitura dupla
+
+    async function init() {
+        const modelURL = URL + "model.json";
+        const metadataURL = URL + "metadata.json";
+
+        model = await tmImage.load(modelURL, metadataURL);
+        maxPredictions = model.getTotalClasses();
+
+        webcam = new tmImage.Webcam(300, 300, true);
+        await webcam.setup();
+        await webcam.play();
+        window.requestAnimationFrame(loop);
+
+        document.getElementById("setup-screen").classList.add("hidden");
+        document.getElementById("quiz-screen").classList.remove("hidden");
+        updateQuestion();
+    }
+
+    function updateQuestion() {
+        if(currentQuestion < questions.length) {
+            document.getElementById("question").innerText = questions[currentQuestion];
+        } else {
+            showResults();
+        }
+    }
+
+    async function loop() {
+        webcam.update();
+        await predict();
+        window.requestAnimationFrame(loop);
+    }
+
+    async function predict() {
+        if(isProcessing) return; // Se estiver processando, não faz nada
+
+        const prediction = await model.predict(webcam.canvas);
+        
+        // Verifica se alguma classe tem confiança > 95%
+        for (let i = 0; i < maxPredictions; i++) {
+            if (prediction[i].probability.toFixed(2) > 0.95) {
+                const label = prediction[i].className.toLowerCase();
+                if(label === 'yes' || label === 'no') {
+                    registerAnswer(label);
+                }
+            }
+        }
+    }
+
+    function registerAnswer(ans) {
+        isProcessing = true; // Bloqueia novas leituras
+        answers.push({ q: questions[currentQuestion], a: ans });
+        currentQuestion++;
+        
+        document.getElementById("status").innerText = "Registrado!";
+        setTimeout(() => {
+            document.getElementById("status").innerText = "Próxima pergunta...";
+            updateQuestion();
+            isProcessing = false; // Libera para a próxima
+        }, 2000);
+    }
+
+    function showResults() {
+        document.getElementById("quiz-screen").classList.add("hidden");
+        document.getElementById("result-screen").classList.remove("hidden");
+        let html = "<ul>";
+        answers.forEach(item => {
+            html += `<li><strong>${item.q}</strong>: ${item.a.toUpperCase()}</li>`;
+        });
+        html += "</ul>";
+        document.getElementById("final-answers").innerHTML = html;
+    }
+</script>
+</body>
+</html>
